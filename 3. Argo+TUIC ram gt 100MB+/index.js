@@ -1,35 +1,79 @@
 #!/usr/bin/env node
-{ const w = process.stderr.write; process.stderr.write = (chunk, ...args) => typeof chunk === 'string' && chunk.includes('DeprecationWarning') ? true : w.apply(process.stderr, [chunk, ...args]); }
+{
+  const w = process.stderr.write; process.stderr.write = (chunk, ...args) => typeof chunk === 'string' && chunk.includes('DeprecationWarning')
+    ? true : w.apply(process.stderr, [chunk, ...args]);
+}
 
 // =================== Argo + TUIC 变量设置区域 开始 =======================
 
+// ---- 参数读取：优先 token 文件（KEY:VALUE，# 开头为注释），其次环境变量，最后默认值 ----
+const fs = require("fs");
+const path = require("path");
 
-const TUIC_PORT = process.env.TUIC_PORT || "";                                  // TUIC 端口（留空=不部署）
+const TOKEN_FILE_PATH = process.env.TOKEN_FILE_PATH || path.join(__dirname, "token");
 
-const ARGO_PORT = process.env.ARGO_PORT || "8001";                              // Argo回源端口填入8001 （留空=不部署：临时/固定隧道）
+function loadTokenConfig(filePath) {
+  const result = {};
+  try {
+    if (fs.existsSync(filePath)) {
+      const text = fs.readFileSync(filePath, "utf-8");
+      for (const rawLine of text.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const sep = line.indexOf(":");
+        if (sep === -1) continue;
+        const key = line.slice(0, sep).trim();
+        const value = line.slice(sep + 1).trim();
+        if (key) result[key] = value;
+      }
+    }
+  } catch (e) {
+    process.stdout.write(`[警告] 读取 token 文件失败: ${e.message}\n`);
+  }
+  return result;
+}
 
-const ARGO_PROTOCOL = process.env.ARGO_PROTOCOL || "quic";                      // http2或quic（http2=稳定+低占用；quic=响应快+占用略高）
+const tokenConfig = loadTokenConfig(TOKEN_FILE_PATH);
+if (Object.keys(tokenConfig).length) {
+  process.stdout.write(`[INFO] 已从 token 文件读取参数: ${Object.keys(tokenConfig).join(", ")}\n`);
+}
 
-const ARGO_CONNECTIONS = process.env.ARGO_CONNECTIONS || "1";                   // 隧道连接数量 建议http2≤4，quic=1 （多条UDP会增加占用，也可能会触发机房QoS）
+function cfg(key, defaultValue = "") {
+  const fromFile = tokenConfig[key];
+  if (fromFile !== undefined && fromFile !== null && String(fromFile).trim() !== "")
+    return String(fromFile).trim();
+  const fromEnv = process.env[key];
+  if (fromEnv !== undefined && fromEnv !== null && String(fromEnv).trim() !== "")
+    return String(fromEnv).trim();
+  return defaultValue;
+}
 
-const ARGO_DOMAIN = process.env.ARGO_DOMAIN || "";                              // 固定隧道域名
 
-const ARGO_AUTH = process.env.ARGO_AUTH || "";                                  // 固定隧道 Token
 
-const CFIP = process.env.CFIP || "www.visa.co.jp";                              // 优选域名（ www.wto.org  usa.visa.com  www.visa.com.hk  www.shopify.com ) 
+const TUIC_PORT = cfg("TUIC_PORT", "");                                         // TUIC 端口（留空=不部署）
+
+const ARGO_PORT = cfg("ARGO_PORT", "8001");                                     // Argo回源端口填入8001 （留空=不部署：临时/固定隧道）
+
+const ARGO_PROTOCOL = cfg("ARGO_PROTOCOL", "quic");                             // http2或quic（http2=稳定+低占用；quic=响应快+占用略高）
+
+const ARGO_CONNECTIONS = cfg("ARGO_CONNECTIONS", "1");                          // 隧道连接数量 建议http2≤4，quic=1 （多条UDP会增加占用，也可能会触发机房QoS）
+
+const ARGO_DOMAIN = cfg("ARGO_DOMAIN", "");                                     // 固定隧道域名
+
+const ARGO_AUTH = cfg("ARGO_AUTH", "");                                         // 固定隧道 Token
+
+const CFIP = cfg("CFIP", "www.visa.co.jp");                                     // 优选域名（ www.wto.org  usa.visa.com  www.visa.com.hk  www.shopify.com ) 
 
 
 // ============================ 变量设置完成 ===============================
 
-const CFPORT = process.env.CFPORT || 443;
-const FILE_PATH = process.env.FILE_PATH || ".tmp";
-const URL_FILE_PATH = process.env.URL_FILE_PATH || "sub.txt";
+const CFPORT = cfg("CFPORT", "443");
+const FILE_PATH = cfg("FILE_PATH", ".tmp");
+const URL_FILE_PATH = cfg("URL_FILE_PATH", "sub.txt");
 
 const http = require("http");
 const https = require("https");
 const os = require("os");
-const fs = require("fs");
-const path = require("path");
 const crypto = require("crypto");
 const readline = require("readline");
 const { spawn, execSync } = require("child_process");
@@ -75,7 +119,7 @@ if (totalMemMB <= 160) {
   singboxMemLimit = "256MiB";
   cloudflaredMemLimit = "512MiB";
   dynamicGOGC = "250";
-  dynamicProcs = process.env.GOMAXPROCS || "4"; 
+  dynamicProcs = process.env.GOMAXPROCS || "4";
 }
 
 const GO_BASE_ENV = {
@@ -93,16 +137,16 @@ if (!fs.existsSync(FILE_PATH)) fs.mkdirSync(FILE_PATH, { recursive: true });
 const uuidFilePath = path.join(FILE_PATH, "uuid.txt");
 const tuicPwdFilePath = path.join(FILE_PATH, "tuic_password.txt");
 
-const seed = process.env.MACHINE_SEED || os.hostname() || "fixed-seed";
+const seed = cfg("MACHINE_SEED", "") || os.hostname() || "fixed-seed";
 
 const genPwd = (s) => crypto.createHash("sha256").update(s + "-tuic").digest("hex").slice(0, 32);
 const genUUID = (s) => {
   const h = crypto.createHash("md5").update(s + "-uuid").digest("hex");
-  return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-${(parseInt(h.slice(16,18), 16) & 0x3f | 0x80).toString(16)}${h.slice(18,20)}-${h.slice(20,32)}`;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${(parseInt(h.slice(16, 18), 16) & 0x3f | 0x80).toString(16)}${h.slice(18, 20)}-${h.slice(20, 32)}`;
 };
 
-let TUIC_PASSWORD = process.env.TUIC_PASSWORD || (fs.existsSync(tuicPwdFilePath) && fs.readFileSync(tuicPwdFilePath, "utf-8").trim()) || genPwd(seed);
-let UUID = (process.env.UUID || (fs.existsSync(uuidFilePath) && fs.readFileSync(uuidFilePath, "utf-8").trim()) || genUUID(seed)).toLowerCase();
+let TUIC_PASSWORD = cfg("TUIC_PASSWORD", "") || (fs.existsSync(tuicPwdFilePath) && fs.readFileSync(tuicPwdFilePath, "utf-8").trim()) || genPwd(seed);
+let UUID = (cfg("UUID", "") || (fs.existsSync(uuidFilePath) && fs.readFileSync(uuidFilePath, "utf-8").trim()) || genUUID(seed)).toLowerCase();
 const WS_PATH = `/${UUID}-vless`;
 
 function downloadFile(urlStr, targetPath) {
@@ -121,12 +165,12 @@ function downloadFile(urlStr, targetPath) {
       res.pipe(file);
       file.on("finish", () => { file.close(() => { req.destroy(); resolve(); }); });
     });
-    req.on("error", (err) => { req.destroy(); try { fs.unlinkSync(targetPath); } catch (e) {} reject(err); });
+    req.on("error", (err) => { req.destroy(); try { fs.unlinkSync(targetPath); } catch (e) { } reject(err); });
   });
 }
 
 function getPublicIP() {
-  const overrideIp = process.env.SERVER_IP || process.env.CFIP;
+  const overrideIp = cfg("SERVER_IP", "") || process.env.CFIP || CFIP;
   if (overrideIp && overrideIp.trim() && overrideIp !== "www.visa.co.jp") {
     return Promise.resolve(overrideIp.trim());
   }
@@ -154,7 +198,7 @@ function generateCertificates(keyPath, certPath) {
   try {
     execSync(`openssl ecparam -genkey -name prime256v1 -out "${keyPath}" 2>/dev/null && openssl req -new -x509 -days 3650 -key "${keyPath}" -out "${certPath}" -subj "/CN=bing.com" 2>/dev/null`);
     fs.chmodSync(keyPath, 0o600);
-  } catch (e) {}
+  } catch (e) { }
 }
 
 const webPath = path.join(FILE_PATH, "web");
@@ -182,7 +226,7 @@ async function startSingbox() {
       execSync(`tar -xzf "${tempTar}" -C "${FILE_PATH}" --wildcards "*/sing-box" --strip-components=1 || tar -xzf "${tempTar}" -C "${FILE_PATH}" sing-box`);
       const extractedPath = path.join(FILE_PATH, "sing-box");
       if (fs.existsSync(extractedPath) && extractedPath !== webPath) fs.renameSync(extractedPath, webPath);
-      try { fs.unlinkSync(tempTar); } catch (e) {}
+      try { fs.unlinkSync(tempTar); } catch (e) { }
     }
     fs.chmodSync(webPath, 0o775);
 
@@ -222,8 +266,8 @@ async function startCloudflared(argoArgs, isFixedTunnel, setArgoLink, updateSubF
     }
 
     botProc = spawn(botPath, [...argoArgs], {
-  env: Object.assign({}, GO_BASE_ENV, { GOMEMLIMIT: CLOUDFLARED_MEM_LIMIT }),
-  stdio: ["ignore", "pipe", "pipe"], detached: true
+      env: Object.assign({}, GO_BASE_ENV, { GOMEMLIMIT: CLOUDFLARED_MEM_LIMIT }),
+      stdio: ["ignore", "pipe", "pipe"], detached: true
     });
 
     const activeConnectionsMap = new Map();
@@ -234,9 +278,9 @@ async function startCloudflared(argoArgs, isFixedTunnel, setArgoLink, updateSubF
         rl.close();
         if (botProc && botProc.stderr) {
           botProc.stderr.removeAllListeners();
-          botProc.stderr.resume(); 
+          botProc.stderr.resume();
         }
-      } catch (e) {}
+      } catch (e) { }
     };
 
     const onLineHandler = (chunk) => {
@@ -247,13 +291,13 @@ async function startCloudflared(argoArgs, isFixedTunnel, setArgoLink, updateSubF
         if (domainMatch) {
           setArgoLink(domainMatch[1]);
           updateSubFile(true);
-          
+
         }
       }
 
       const connMatch = cleanLine.match(/connIndex=(\d+)/i) || cleanLine.match(/"connIndex":(\d+)/i);
       const locMatch = cleanLine.match(/(?:location|region)["=:\s]+([a-zA-Z0-9]{3,4})/i) ||
-                        cleanLine.match(/Registered tunnel connection.*?\b([A-Z0-9]{3,4})\b/i);
+        cleanLine.match(/Registered tunnel connection.*?\b([A-Z0-9]{3,4})\b/i);
 
       if (locMatch) {
         const rawCode = locMatch[1].toUpperCase();
@@ -293,9 +337,9 @@ async function main() {
     process.exit(0);
   }
 
-  try { execSync("pkill -9 -f sing-box || pkill -9 -f cloudflared", { stdio: "ignore" }); } catch (e) {}
+  try { execSync("pkill -9 -f sing-box || pkill -9 -f cloudflared", { stdio: "ignore" }); } catch (e) { }
 
-  if (enableTuic) { try { execSync(`fuser -k -9 ${TUIC_PORT}/udp`, { stdio: "ignore" }); } catch (e) {} }
+  if (enableTuic) { try { execSync(`fuser -k -9 ${TUIC_PORT}/udp`, { stdio: "ignore" }); } catch (e) { } }
 
   const inbounds = [];
   if (enableArgo) {
@@ -324,8 +368,8 @@ async function main() {
         }
       ],
       strategy: "prefer_ipv4",
-      independent_cache: true, 
-      cache_capacity: 4096   
+      independent_cache: true,
+      cache_capacity: 4096
     },
     inbounds: inbounds,
     outbounds: [{ type: "direct", tag: "direct", udp_fragment: true }],
@@ -347,7 +391,7 @@ async function main() {
   const updateSubFile = (forceConsole = false) => {
     const rawLinksText = [argoNodeLink, tuicNodeLink].filter(Boolean).join("\r\n");
     if (!rawLinksText) return;
-    
+
     const base64Sub = Buffer.from(rawLinksText).toString("base64");
     const consoleFormatted = `====================== Base64 链接 ==========================\n${base64Sub}\n==============================================================`;
 
@@ -356,10 +400,10 @@ async function main() {
       hasPrintedConsole = true;
     }
 
-    try { 
-      fs.writeFileSync(URL_FILE_PATH, consoleFormatted, "utf-8"); 
+    try {
+      fs.writeFileSync(URL_FILE_PATH, consoleFormatted, "utf-8");
       log(`[链接] Base64 已写入: ${URL_FILE_PATH}`);
-    } catch (e) {}
+    } catch (e) { }
   };
 
   if (enableTuic) {
@@ -369,17 +413,19 @@ async function main() {
 
   if (enableArgo) {
     let argoArgs = [
-  "tunnel", 
-  "--no-autoupdate", 
-  "--retries", "5", 
-  "--grace-period", "1s", 
-  "--protocol", ARGO_PROTOCOL.toLowerCase(), 
-  "--ha-connections", ARGO_CONNECTIONS
-];
+      "tunnel",
+      "--no-autoupdate",
+      "--retries", "5",
+      "--grace-period", "1s",
+      "--protocol", ARGO_PROTOCOL.toLowerCase(),
+      "--ha-connections", ARGO_CONNECTIONS
+    ];
     const setArgoLink = (domain) => {
       argoNodeLink = `vless://${UUID}@${CFIP}:${CFPORT}?encryption=none&security=tls&sni=${domain}&fp=chrome&type=ws&host=${domain}&path=${encodeURIComponent(WS_PATH)}#Argo_Easyshare`;
     };
 
+    console.log(`[Cloudflared] 正在启动...`);
+    console.log(`[Cloudflared] 启动参数: ${argoArgs.join(" ")}`);
     if (isFixedTunnel) {
       argoArgs.push("run", "--token", authTrim);
       setArgoLink(domainTrim);
@@ -400,8 +446,8 @@ async function main() {
 
   const cleanup = () => {
     isExiting = true;
-    try { if (webProc) webProc.kill("SIGKILL"); } catch (e) {}
-    try { if (botProc) botProc.kill("SIGKILL"); } catch (e) {}
+    try { if (webProc) webProc.kill("SIGKILL"); } catch (e) { }
+    try { if (botProc) botProc.kill("SIGKILL"); } catch (e) { }
     process.exit(0);
   };
   process.on("SIGINT", cleanup);
