@@ -1,11 +1,10 @@
 {
-  "name": "argo-tuic-easyshare",
+  "name": "cfnew-node",
   "version": "1.0.0",
-  "description": "Sing-box dual tunnel script",
-  "main": "index.js",
+  "description": "用 Node.js 跑的 VLESS 节点，订阅和优选沿用 CFnew",
+  "main": "server.js",
   "type": "commonjs",
-  "scripts": {
-    "start": "node index.js"
-  },
-  "dependencies": {}
+  "engines": { "node": ">=18" },
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "ws": "^8.18.0" }
 }

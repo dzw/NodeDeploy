@@ -1,87 +1,71 @@
-## 1. ✔ 最新xHTTP版Argo+TUIC方案：xHTTP抗封锁升级、H3(UDP)告别晚高峰龟速：
+# cfnew-node
 
-* **xHTTP(h3)Argo隧道**：手动切换http2/quic、隧道连接数；Cloudflare CDN边缘节点可见。
-                         xHTTP上下行h3标准UDP传输，突破封锁、晚高峰TCP拥塞
+一个 Node 进程，只依赖 `ws`，跑 VLESS + WS。订阅格式和优选地址跟 CFnew 面板一个路子，变量名也一样。
 
-* **极限精简与优化**：6级自适应匹配 + 主动内存回收机制。
+我是在 Enzonic Deploy 的免费档上搭的。平台给 HTTPS 和 `<项目名>.enzonic.dev` 域名，前面就是 Cloudflare，所以优选 IP 直接能用。
 
-  
-* **📌 适用场景**：
-  
-  * *xHTTP(h3)Argo隧道：直连线路质量差、UDP 被 QoS 限速或阻断，服务器未开放公网端口。
-  * TUIC：本地TCP拥塞严重、晚高峰拥塞时段。
+## 部署
 
+1. 把仓库打成 zip，或者整个文件夹拖进 New project 的 Upload 页。平台会认出 Node.js Server，启动命令是 `node server.js`。
+2. 环境变量加一个 `u`，值是你的 UUID，在终端执行 `uuidgen` 就能生成一个。
+3. 起个项目名，部署。
 
-## 2/3. 💡 双模Argo + TUIC方案：IP被墙、抗封锁、晚高峰UDP直连 黄金组合：
+别的平台只要能跑 `npm start`、给 HTTPS 域名、支持 WebSocket，做法一样。端口读平台注入的 `PORT`，没有就用 3000。
 
-  
-* **TCP/UDP双模 Argo隧道**：手动切换http2/quic、隧道连接数；Cloudflare CDN边缘节点可见。
+## 订阅
 
-* **极限精简与优化**：6级自适应匹配 + 主动内存回收机制。
+先用浏览器打开 `https://<域名>/<UUID>`，页面上会列出下面三条地址：
 
-  
-* **📌 适用场景**：
-  
-  * 双模Argo：直连线路质量差、UDP 被 QoS 限速或阻断，服务器未开放公网端口。
-  * TUIC：本地TCP拥塞严重、晚高峰拥塞时段。
+- `https://<域名>/<UUID>/sub`：base64，v2rayN、Shadowrocket 用
+- 后面加 `?target=clash`：Clash Verge、FlClash 这类 mihomo 客户端用，带「自动选择」分组
+- 后面加 `?target=singbox`：sing-box 用
 
-### “Argo+TUIC-64MB”适用：64MB低内存环境，如Freecloudpanel。
+节点路径是 `/?ed=2048`，开了 early data。
 
----
+## 优选地址
 
-### 4. ⚡ 直连 sing-box 三协议方案：高速、抗封锁直连（备选）：
+默认和 CFnew 面板一样，订阅里有三类地址：
 
+- 原生地址，就是你的项目域名
+- 8 个直连优选域名
+- 微测网站上按移动、联通、电信分好的优选 IP，IPv4、IPv6 各 15 条，节点名是「移动-HKG-01」这种
 
+这份 IP 读的是 cfnew-panel 仓库 `preferred-data` 分支里的快照，最多 5 分钟读一次，读不到就用仓库里带的 `preferred-catalog.json`。同一份快照里还有 VPS789 网站的优选榜单，默认不用，要的话在 `yxURL` 里切。
 
-  * **面板仅开放单端口**：可选 hy2+reality 或 tuic+reality不同组合。
-    
-  * **面板开放多个端口（≥ 2个）**：支持一键同时部署 Hysteria2 + TUIC v5 + VLESS-REALITY。
-    
-* **📌 适用场景**：
-  
-  * 直连 线路良好、UDP极少被QoS。
-  * 平台已开放外部映射端口。
+默认只出 TLS 节点，没写端口的地址走 443。
 
----
+## 环境变量
 
+| 变量 | 作用 |
+| --- | --- |
+| `u` | 必填，你的 UUID。写成 `UUID` 也认 |
+| `yx` | 手填优选，逗号分隔，格式 `地址[:端口][#备注]`。填了就只用手填的 |
+| `yxURL` | 在线优选列表的地址，逗号分隔。写 `cfnew:ip=20&domain=10` 换成 VPS789 榜单，档位有 10、20、100 |
+| `epd` `epi` `egi` | 优选域名、优选 IP、在线优选列表三个开关，默认开，填 `no` 关 |
+| `ipv4` `ipv6` | 微测优选 IP 里要不要 IPv4、IPv6，默认都要 |
+| `ispMobile` `ispUnicom` `ispTelecom` | 微测优选 IP 里要不要移动、联通、电信，默认都要 |
+| `dkby` | 默认 `yes`。填 `no` 会多出 80 这类明文端口的节点 |
+| `yxby` | 填 `yes` 关掉优选，只留原生地址 |
+| `SUB_HOST` | 订阅里写的域名，默认从请求头里取 |
+| `WS_PATH` | WebSocket 路径，默认 `/` |
 
-### 📌兼容环境测试记录（持续更新中......）
+别用 `HOST` 这个名字。Enzonic 会把它设成监听地址 `0.0.0.0`，自己加同名变量也盖不住。我第一次就是这样拿到一份全是 `0.0.0.0` 的订阅。
 
+## 测过什么
 
-## 🌐 以下平台仅用于验证 Docker 容器与面板架构的兼容性：
+2026-12-07 部署在 Enzonic Deploy 免费档上，从一台日本 VPS 用 sing-box 1.14.8 拉订阅，每个节点单独测 `generate_204`，39 个 TLS 节点全通。当时明文节点也开着，加上它们一共 78 个，也全通。
 
-|序 号| 平台名称 | 配置 (RAM / Disk / CPU) | 续期说明 |⚠️ 注意事项与网络限制 | 部署状态 |
-|:---| :--- | :--- | :--- | :--- | :---: |
-|1| **Freecloudpanel** | `64 MB` / `64 MB` / `100%` | 🔄 每 30 天手动续期 |🚫 缺货中，是否会再次开放未知 |🟡 逐步关闭中 |
-|2| **Zenix.sg** | `1 GB` / `5 GB` / `50%` | 🔄 维持账号活跃度 | ⏳ 目前正在队列等待中... |⏳ 漫长排队等待 |
-|3| **Bot Hosting** | `256 MB` / `1 GB` / `20%` | 🔄 已迁移至新面板，每4天续期 |❌不开放 7844 端口<br>❌不支持Argo<br>✅推荐TUIC |🟢 正常 |
-|4| **Pella.app** | `100 MB` / `5 GB` / `10%` | 🔄 每 24 小时手动续期 |❌不开放 TCP/UDP 端口<br>✅**推荐xHTTP版Argo隧道+H3模式， 隧道协议必须：http2** |🟡 遇停机restart即可|
-|5| **Lunes Host** | `128 MB` / `512 MB` / `15%` | 🔄 每 15 天登录控制台=续期 |✅推荐xHTTP版Argo隧道+H3模式，隧道协议quic，备选TUIC|🟢 正常 |
-|6| **Katabump** | `308 MB` / `716 MB` / `25%` | 🔄 每 4 天手动续期 |✅推荐xHTTP版Argo隧道+H3模式，隧道协议quic，备选TUIC|🟢 正常 |
-|7| **host-ship** | `512 MB` / `1 GB` / `50%` | 🔄 手动续费，最长30天 |✅推荐xHTTP版Argo隧道+H3模式，隧道协议http2x4条连接|🟢 正常，直连已恢复 |
-|8| **botkeep.cloud** | `512 MB` / `512 MB` / `50%` | 🔄 测试中 |❌ 封代理|❌ 封代理 |
-|9| **altare** | `4 GB` / `40 GB` / `125%` | 🔄 暂未发现需要续期 |✅推荐xHTTP版Argo隧道+H3模式，隧道协议quicx1条连接，备选TUIC|🟢 正常 |
-|10| **free.nodaroo.com** | `6 GB` / `50 GB` / `200%` | 🔄 测试中 |⚠️会自动重启+更换端口|🟢 测试中 |
+出口是美国俄勒冈的 OVH，单线程下 50MB 大约 5MB/s。
 
+Clash 格式只用 mihomo 1.19.34 做过配置检查，没真跑流量。v2rayN、Shadowrocket 没测。
 
-> 📌 **提示**：部分托管平台对 TCP / UDP 端口及代理协议（如 Cloudflare Argo）有严格限制，部署前请仔细核对平台规则。
+## 已知限制
 
+- UDP 只转发 53 端口的 DNS，别的 UDP 不转发。
+- 2026 年 12 月部署时，Enzonic 免费档每月 150GB 流量。闲置多久会被停、冷启动要多久，还没测。
+- 2026 年 12 月看 Enzonic 的 [服务条款](https://enzonic.com/terms)，里面写着允许跑代理，但免费机器不许装哪吒探针，也不许把程序改个名字藏起来。
+- 换别的平台，先去看它的条款允不允许跑代理。
 
----
+## 许可
 
-
-<details>
-<summary><b>⚖️ 免责声明 / Disclaimer (点击展开)</b></summary>
-
-1. **使用范围**：本项目仅供网络研究、技术交流与学习使用，**严禁用于任何商业用途或违法违规行为**。
-2. **合规提醒**：使用者须严格遵守当地法律法规。因违规使用产生的法律责任与开发者无关。
-3. **滥用风险**：请遵守各平台TOS，若因违规或滥用导致账号封禁、数据丢失等后果，由使用者自行承担。
-4. **开源约束**：任何人或组织在使用、二次开发或分发本项目时，即代表已知晓并同意本声明的所有条款。
-
-</details>
-
----
-
-### 📈 Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=eishare/Node.js&type=Date)](https://star-history.com/#eishare/Node.js&Date)
+优选和订阅部分移植自 [cfnew-panel](https://github.com/byJoey/cfnew-panel)，许可证跟它一样，见 [LICENSE](LICENSE)。

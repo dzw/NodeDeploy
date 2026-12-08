@@ -1,3 +1,7 @@
+node_modules/
+.DS_Store
+.env
+*.zip
+__pycache__
 .atomcode
 token
-__pycache__
